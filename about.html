@@ -14,28 +14,56 @@
 
   <section class="panel">
     <h1 style="font-size:clamp(34px,9vw,58px)">About</h1>
-    <p class="lede" style="margin-left:0;text-align:left">Sound Check runs a hearing screening in the page you are reading, then tells you plainly which part of the answer it is not entitled to give.</p>
+    <p class="lede" style="margin-left:0;text-align:left">Sound Check runs a hearing screening in the page you are reading — one ear at a time, every threshold worked out twice — then tells you plainly which part of the answer it is not entitled to give.</p>
+  </section>
+
+  <section class="panel">
+    <h2>One ear at a time</h2>
+    <p class="plain">Almost every hearing test you can take on the web plays to both ears at once. That makes the single most useful finding invisible. If one ear is worse than the other, the good ear answers for both, and the test reports normal hearing. A difference between the ears is exactly what a screening should be looking for, because one-sided loss has causes worth finding early, and most of them are treatable.</p>
+    <p class="plain">So every tone here goes to one ear. The right ear is tested across the whole range, then the left, and both are reported against the same reference so a difference between them stays visible rather than being normalised away.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Which way round are your headphones?</h2>
+    <p class="plain">Testing one ear at a time only works if the page knows which side is which, and headphones get put on the wrong way round constantly. Before anything is measured, a tone plays in the right channel alone and you are asked which side it came from. Answer “left” and the test swaps the channels in software and carries on — no need to take the headphones off.</p>
+    <p class="plain">Answer “both, or I can’t tell” twice and the test stops. That answer usually means a mono adapter, one dead earpiece, or a speaker pretending to be headphones, and testing one ear at a time is the whole point. There is no result worth giving you, so you get none.</p>
   </section>
 
   <section class="panel">
     <h2>The method</h2>
     <p class="plain">Clinical audiometry uses a procedure called <strong>modified Hughson–Westlake</strong>, and it is simpler than it sounds. Play a tone. If the person hears it, play the next one 10 dB quieter. If they miss it, play the next one 5 dB louder. Zigzag down until you find the quietest level they answer at reliably. “Reliably” has a definition: at least two answers at the same level, on presentations that were getting louder. A single lucky press is not a threshold.</p>
-    <p class="plain">This page follows that exactly, at 500, 1000, 2000, 4000 and 8000 Hz, starting at 1 kHz because everything else is reported against it.</p>
-    <p class="plain">Roughly one turn in five plays nothing at all. Those silent turns are the only way to tell a person who is hearing faint tones from a person who is pressing the button out of hope. Answer too many of them and the result is thrown away rather than shown to you.</p>
+    <p class="plain">This page follows that exactly. The quick run tests 1, 2 and 4 kHz in each ear; the full run adds 500 Hz, 3, 6 and 8 kHz, which is where the shape left by loud noise shows up.</p>
+    <p class="plain">Roughly one turn in six plays nothing at all. Those silent turns are the only way to tell a person who is hearing faint tones from a person who is pressing the button out of hope. Answer too many of them and the result is thrown away rather than shown to you.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Worked out twice</h2>
+    <p class="plain">The ladder above is the clinical method, but it is a rule of thumb: it commits to one number and says nothing about how sure it is. So the same answers also feed a second, completely different estimator — a <strong>Bayesian model of the listener</strong>, in the family published by Watson and Pelli as QUEST.</p>
+    <p class="plain">It works like this. Before any tones are played, the model holds a probability distribution over every level your threshold could be. For each answer it asks, for every candidate threshold, how likely that answer would have been — using a psychometric function that allows both for lucky presses and for tones you were able to hear but missed — and reweights the distribution accordingly. The distribution narrows as evidence arrives, and its width is an honest statement of how certain the estimate is.</p>
+    <p class="plain">The ladder and the model share no assumptions. The ladder counts crossings; the model integrates probabilities. So when they land on the same number, that agreement is evidence. When they land more than 12 dB apart, something was wrong with the answers, and that tone is dropped from the table rather than reported. A gap in the results is worth more than a number neither method will stand behind.</p>
+    <p class="plain">The model earns its keep a second way: each new tone starts near what the previous ones already established, instead of restarting the ladder from the top every time. That is most of what makes testing both ears across seven frequencies finish in minutes rather than quarter of an hour.</p>
   </section>
 
   <section class="panel refusal">
     <h2>The refusal</h2>
     <p class="big-claim">No web page can tell you your hearing in decibels.</p>
     <p class="plain">A decibel of hearing level means a loudness measured against a reference, through headphones calibrated to that reference, in a room built so the tone is the only thing in it. A browser has none of those. It does not know your headphones, your volume knob, your sound card or the fan behind you. There is no honest path from “the page set the gain to 0.003” to “you hear at 25 dB HL”.</p>
-    <p class="plain">So this page reports the <strong>shape</strong> instead, and only the shape. Every frequency is given as the gap between it and your own 1 kHz result. That comparison survives the unknowns, because the unknowns are the same for every tone in the same session. A missing calibration cancels out of a difference; it does not cancel out of an absolute.</p>
-    <p class="plain">Two more things it cannot do. It plays to both ears at once, so it cannot find a loss in one ear — which is exactly the kind a real test is looking for. And it is a screening, not a diagnosis: a shape is not a cause.</p>
+    <p class="plain">So this page reports the <strong>shape</strong> instead, and only the shape. Everything is given as the gap from your better ear at 1 kHz. That comparison survives the unknowns, because the unknowns are the same for every tone in the same session. A missing calibration cancels out of a difference; it does not cancel out of an absolute.</p>
+    <p class="plain">It is a screening, not a diagnosis. A shape is not a cause.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Watching the room</h2>
+    <p class="plain">The same argument applies to your room: nobody has calibrated your microphone either, so the page cannot tell you how many decibels your room is. But it can watch for the room getting <em>louder than it was a moment ago</em>, and that is a comparison, which survives a missing calibration.</p>
+    <p class="plain">If you turn the microphone on, the page listens for a few seconds first to learn how quiet your room is, then watches during the test. A car going past, a door, someone talking — each one makes a tone harder to hear, and without this the test would quietly record that as hearing loss. Tones played while the room was well above its own baseline are counted, and you are told the share at the end.</p>
+    <p class="plain">One detail decides whether this works at all: browsers apply echo cancellation, noise suppression and automatic gain control to microphone input by default. All three exist to remove background noise, which is the one thing being measured. The page turns all three off.</p>
+    <p class="plain">Nothing is recorded and nothing is sent anywhere. The microphone is optional, and with it off the page says it cannot tell you about your room rather than guessing.</p>
   </section>
 
   <section class="panel">
     <h2>Why the tones fade</h2>
-    <p class="plain">Every tone fades in and out over 25 milliseconds, and that detail decides whether the test works at all. Switch a tone on instantly and the edge makes a click. A click is broadband — it contains every frequency at once. Someone who cannot hear an 8 kHz tone hears the click perfectly well, presses the button, and the page records a threshold that does not exist. The fade removes the edge, so the only thing left to hear is the tone.</p>
-    <p class="plain">The gap before each tone is random, too. A steady rhythm teaches you when to press.</p>
+    <p class="plain">Every tone fades in and out over 25 milliseconds, and that detail decides whether the test works. Switch a tone on instantly and the edge makes a click. A click is broadband — it contains every frequency at once. Someone who cannot hear an 8 kHz tone hears the click perfectly well, presses the button, and the page records a threshold that does not exist. The fade removes the edge, so the only thing left to hear is the tone.</p>
+    <p class="plain">The gap before each tone is random, too, because a steady rhythm teaches you when to press — and anything pressed before the tone starts is discarded rather than counted.</p>
   </section>
 
   <section class="panel">
@@ -47,12 +75,14 @@
     <h2>Accessibility</h2>
     <ul class="how" style="list-style:disc">
       <li>The whole test runs from the keyboard. Space bar answers.</li>
+      <li>You can ask for a longer window to answer in. A short one would record a slow hand as a deaf ear, so this is a measurement decision as much as an accessibility one.</li>
       <li>Every chart is also a table, because a line on a screen is no use to a screen reader.</li>
+      <li>The right and left ears differ in shape as well as colour — circles and crosses, as on a real audiogram — so colour is never the only difference.</li>
       <li>Step changes move focus, so a screen reader follows along.</li>
       <li>Nothing is timed against you. There is no streak, no score and no rush.</li>
-      <li>Animation stops if your system asks for reduced motion.</li>
+      <li>Animation stops if your system asks for reduced motion, and the picture behaves identically on silent turns so it never gives the answer away.</li>
       <li>It works with no connection after the first visit.</li>
-      <li>No account, no upload, no storage. The result exists in the tab and leaves with it.</li>
+      <li>No account, no upload, no storage. You can save a copy, and that copy is written straight to your own device.</li>
     </ul>
   </section>
 
@@ -61,14 +91,17 @@
     <ul class="how" style="list-style:disc">
       <li>World Health Organization, <em>World Report on Hearing</em> (2021) — the 1.5 billion figure, the 1.16 billion with mild loss, and the grades of hearing loss at 20, 35, 50, 65, 80 and 95 dB.</li>
       <li>The modified Hughson–Westlake procedure, as described in standard clinical audiometry practice: down 10 dB on a response, up 5 dB on a miss, threshold at two of three ascending responses.</li>
+      <li>A. B. Watson and D. G. Pelli, “QUEST: a Bayesian adaptive psychometric method” (1983), and the ZEST variant that follows it — the second estimator.</li>
       <li>The distribution of speech sounds across frequency — the shape usually drawn as the “speech banana” in audiology teaching.</li>
+      <li>The red-circle, blue-cross convention for right and left ears, used on audiograms everywhere.</li>
     </ul>
     <p class="plain">Where a number here could not be checked against a source, it is not here. There are no age comparisons on this page, because the reference tables for those are behind a standards paywall and inventing them would have been worse than leaving them out.</p>
   </section>
 
   <section class="panel">
     <h2>How it was built</h2>
-    <p class="plain">Plain HTML, CSS and JavaScript. No framework, no build step, no dependencies. The tones come from the Web Audio API. The rings in the header are a raymarched WebGL shader. The measurement logic is kept in a file of its own with no interface and no sound in it, so all of it can be tested — 33 unit tests run before the site is allowed to deploy.</p>
+    <p class="plain">Plain HTML, CSS and JavaScript. No framework, no build step, no dependencies. The tones come from the Web Audio API, panned to one ear at a time. The room watching uses an analyser node on the microphone. The rings in the header are a raymarched WebGL shader.</p>
+    <p class="plain">Every measurement decision — the ladder, the Bayesian model, the refusals, the asymmetry rule — lives in files of their own with no interface and no sound in them, so all of it can be tested. 68 unit tests run before the site is allowed to deploy, and 102 browser checks run against the live site on desktop and phone sizes.</p>
     <p class="plain">An AI coding assistant suggested the idea and wrote the code.</p>
   </section>
 

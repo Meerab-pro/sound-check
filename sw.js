@@ -1,10 +1,10 @@
 // Offline shell. A hearing test is no use if it needs the connection to work,
 // and the places where hearing care is hardest to reach are the places where
 // the connection is worst.
-const CACHE = 'sound-check-v1';
+const CACHE = 'sound-check-v2';
 const SHELL = [
   './', 'index.html', 'about.html', 'css/style.css',
-  'js/app.js', 'js/audiometry.js', 'js/tones.js', 'js/scene.js',
+  'js/app.js', 'js/audiometry.js', 'js/tones.js', 'js/room.js', 'js/scene.js',
   'icon.svg', 'app.webmanifest',
 ];
 

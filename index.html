@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sound Check</title>
-<meta name="description" content="A hearing screening that runs in your browser, using the same up-and-down method audiologists use — and that refuses to give you a decibel number it cannot honestly measure.">
+<meta name="description" content="A hearing screening that runs in your browser: one ear at a time, every threshold worked out twice by two different methods, and a flat refusal to give you a decibel number it cannot honestly measure.">
 <meta name="theme-color" content="#07090f">
 <meta property="og:title" content="Sound Check">
-<meta property="og:description" content="A real hearing screening in your browser. It measures the shape of your hearing, and tells you plainly what a browser cannot measure.">
+<meta property="og:description" content="A real hearing screening in your browser. One ear at a time. Two estimators that have to agree. And the one sentence every other hearing-test site leaves out.">
 <meta property="og:image" content="og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -24,7 +24,7 @@
   <div class="hero-text">
     <p class="eyebrow">Hearing &amp; accessibility</p>
     <h1>Sound&nbsp;Check</h1>
-    <p class="lede">A real hearing screening, in this page. Headphones on, press the button when you hear a tone. Four minutes.</p>
+    <p class="lede">A real hearing screening, in this page. One ear at a time. Headphones on, press the button when you hear a tone.</p>
     <a class="cta" href="#main" id="jump">Start the test</a>
     <p class="micro">Nothing is uploaded. Nothing is saved. No sign-in.</p>
   </div>
@@ -33,64 +33,117 @@
 <main id="main">
 
   <!-- ——— the app ——— -->
-  <section class="panel" id="app" aria-live="polite" aria-atomic="false">
+  <section class="panel" id="app">
 
     <!-- 1. headphones -->
     <div class="step" id="step-headphones">
       <h2>First: are you wearing headphones?</h2>
-      <p class="plain">Through speakers the room shapes the sound and both ears hear the same thing. The answer you would get back would be the room’s, not yours. So this is a real question, not a formality.</p>
+      <p class="plain">Through speakers the room shapes the sound and both ears hear the same thing, so there is no way to tell one ear from the other. This is a real question, not a formality.</p>
       <div class="choices">
         <button class="btn primary" data-headphones="yes">Yes, headphones are on</button>
         <button class="btn quiet" data-headphones="no">No, speakers</button>
       </div>
     </div>
 
-    <!-- 2. volume -->
+    <!-- 2. which side is which -->
+    <div class="step" id="step-sides" hidden>
+      <h2>Which side did that come from?</h2>
+      <p class="plain">A tone just played in one ear only. Headphones get put on the wrong way round all the time, and if yours are, every left result would be filed under right.</p>
+      <div class="holdrow">
+        <button class="btn" id="sides-replay">Play it again</button>
+        <span class="hint" id="sides-hint"></span>
+      </div>
+      <div class="choices">
+        <button class="btn primary" data-side="right">It was on my right</button>
+        <button class="btn primary" data-side="left">It was on my left</button>
+        <button class="btn quiet" data-side="both">Both, or I can’t tell</button>
+      </div>
+      <p class="plain" id="sides-result" role="status"></p>
+    </div>
+
+    <!-- 3. volume -->
     <div class="step" id="step-volume" hidden>
       <h2>Set your volume</h2>
-      <p class="plain">A steady tone is playing. Turn your device volume <strong>down</strong> until it is only just there — so faint that one step quieter and it would be gone. That point is what everything else gets measured against.</p>
+      <p class="plain">A steady tone is playing in both ears. Turn your device volume <strong>down</strong> until it is only just there — so faint that one step quieter and it would be gone. That point is what everything else gets measured against.</p>
       <div class="holdrow">
         <button class="btn primary" id="hold-toggle" aria-pressed="false">Play the tone</button>
-        <span class="hint" id="hold-hint">1 kHz, steady</span>
+        <span class="hint" id="hold-hint">1 kHz, steady, both ears</span>
       </div>
       <p class="plain">If it is already silent at your lowest volume, turn it up one step.</p>
       <button class="btn" id="volume-done" disabled>It is only just audible — next</button>
       <p class="warn">If any sound is uncomfortable, take the headphones off. Nothing here is worth hurting your ears for.</p>
     </div>
 
-    <!-- 3. practice -->
+    <!-- 4. practice -->
     <div class="step" id="step-practice" hidden>
       <h2>Practice</h2>
       <p class="plain">Here is one tone, clearly audible, so you know what you are listening for. Press the button, or the space bar, the moment you hear it.</p>
       <button class="btn primary big" id="practice-play">Play a practice tone</button>
       <p class="plain" id="practice-result" role="status"></p>
-      <button class="btn" id="practice-done" hidden>I’m ready — start the test</button>
+      <button class="btn" id="practice-done" hidden>Ready — set the test up</button>
     </div>
 
-    <!-- 4. the test -->
+    <!-- 5. how the test should run -->
+    <div class="step" id="step-ready" hidden>
+      <h2>How should it run?</h2>
+
+      <fieldset class="optset">
+        <legend>How many tones</legend>
+        <div class="choices">
+          <button class="btn opt is-on" data-mode="screening">Quick — 3 tones each ear</button>
+          <button class="btn opt" data-mode="full">Full — 7 tones each ear</button>
+        </div>
+        <p class="hint" id="mode-hint">About 3 minutes. 1, 2 and 4 kHz, the range speech sits in.</p>
+      </fieldset>
+
+      <fieldset class="optset">
+        <legend>How long you get to answer</legend>
+        <div class="choices">
+          <button class="btn opt is-on" data-window="normal">Normal</button>
+          <button class="btn opt" data-window="long">Give me longer</button>
+        </div>
+        <p class="hint">If pressing a button takes you a moment, take the longer window. A short one would record a slow hand as a deaf ear.</p>
+      </fieldset>
+
+      <fieldset class="optset">
+        <legend>Listen to the room</legend>
+        <div class="choices">
+          <button class="btn opt" id="mic-on">Use my microphone</button>
+          <button class="btn opt is-on" id="mic-off">No microphone</button>
+        </div>
+        <p class="hint" id="mic-hint">With the microphone on, the page notices if your room gets louder part-way through and tells you which tones were affected. The sound never leaves your device and nothing is recorded.</p>
+      </fieldset>
+
+      <button class="btn primary big" id="go">Start the test</button>
+    </div>
+
+    <!-- 6. the test -->
     <div class="step" id="step-test" hidden>
       <h2 id="test-head">Listening</h2>
-      <p class="plain">Press <strong>I hear it</strong> every time you hear a tone, however faint. Some turns play nothing at all — that is on purpose, so say nothing on those.</p>
+      <p class="plain">Press <strong>I hear it</strong> every time you hear a tone, however faint, in either ear. Some turns play nothing at all — that is on purpose, so say nothing on those.</p>
       <div class="meter" role="group" aria-label="Progress through the test">
         <div class="bar"><span id="bar-fill"></span></div>
-        <p class="hint" id="bar-label">Tone 1 of 5</p>
+        <p class="hint" id="bar-label">Starting</p>
       </div>
       <button class="btn respond" id="respond">I hear it</button>
       <p class="hint">Space bar works too.</p>
       <button class="btn quiet" id="abandon">Stop the test</button>
     </div>
 
-    <!-- 5. the answer -->
+    <!-- 7. the answer -->
     <div class="step" id="step-result" hidden>
       <h2 id="result-head">Result</h2>
       <div id="result-body"></div>
-      <button class="btn" id="again">Test again</button>
+      <div class="choices">
+        <button class="btn" id="save">Save this result</button>
+        <button class="btn quiet" id="again">Test again</button>
+      </div>
     </div>
 
     <!-- no audio at all -->
     <div class="step" id="step-nosound" hidden>
       <h2>This browser can’t make the tones</h2>
-      <p class="plain">The test needs the Web Audio API to produce a clean sine tone at a known loudness. Without it there is no test to run, so rather than show you a broken one, here is nothing.</p>
+      <p class="plain">The test needs the Web Audio API to produce a clean sine tone at a known loudness in one ear at a time. Without it there is no test to run, so rather than show you a broken one, here is nothing.</p>
     </div>
   </section>
 
@@ -99,8 +152,8 @@
     <h2>What this will not tell you</h2>
     <p class="big-claim">This page cannot tell you your hearing in decibels.</p>
     <p class="plain">A decibel of hearing level is measured against headphones calibrated to a reference, in a room built to be quiet. A browser knows neither your headphones nor your room. Any site that hands you a decibel number has made it up.</p>
-    <p class="plain">What a browser can honestly measure is the <strong>shape</strong>: which parts of the range you hear worst compared with your own middle range. That is what this gives you, and nothing more.</p>
-    <p class="plain">It is a screening, not a diagnosis. It cannot find anything in one ear only, because it plays to both. If the shape looks off, the next step is an audiologist with a calibrated machine.</p>
+    <p class="plain">What a browser can honestly measure is the <strong>shape</strong>: which parts of the range each ear hears worst, and whether your two ears match. That is what this gives you, and nothing more.</p>
+    <p class="plain">It is a screening, not a diagnosis. If the shape looks off, the next step is an audiologist with a calibrated machine.</p>
   </section>
 
   <!-- ——— why ——— -->
@@ -118,11 +171,13 @@
   <section class="panel">
     <h2>How it decides</h2>
     <ol class="how">
+      <li><strong>One ear at a time.</strong> Each tone goes to a single ear. A difference between the two ears is the finding most worth catching, and a test that plays to both at once can never see it.</li>
       <li><strong>Down 10, up 5.</strong> Hear a tone and the next one is 10 dB quieter. Miss one and the next is 5 dB louder. This is the modified Hughson–Westlake procedure, the one clinical audiometry actually uses.</li>
       <li><strong>Two out of three, going up.</strong> A threshold only counts once you have answered at the same quiet level twice while the tones were getting louder. One lucky press is not a threshold.</li>
-      <li><strong>Silent turns.</strong> Roughly one turn in five plays nothing. Answer too many of those and the whole result is thrown away rather than shown to you.</li>
+      <li><strong>And then worked out a second time.</strong> The same answers also feed a Bayesian model of a listener, which keeps a probability distribution over where your threshold could be and narrows it with every answer. The ladder and the model share no assumptions. If they land more than 12 dB apart, that tone is thrown away rather than reported.</li>
+      <li><strong>Silent turns.</strong> Roughly one turn in six plays nothing. Answer too many of those and the whole result is thrown away rather than shown to you.</li>
       <li><strong>No clicks.</strong> Every tone fades in and out over 25 ms. Switch a tone on instantly and it clicks, and a click contains every frequency at once — you would hear the click, not the 8 kHz tone, and the test would record a threshold that isn’t there.</li>
-      <li><strong>Relative, not absolute.</strong> Every frequency is reported against your own 1 kHz result, because that is the only comparison a browser has earned the right to make.</li>
+      <li><strong>Relative, not absolute.</strong> Everything is reported against your better ear at 1 kHz, because that is the only comparison a browser has earned the right to make.</li>
     </ol>
   </section>
 
