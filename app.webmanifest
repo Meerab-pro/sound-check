@@ -1,0 +1,10 @@
+{
+  "name": "Sound Check",
+  "short_name": "Sound Check",
+  "description": "A hearing screening that runs in your browser and says plainly what it cannot measure.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#07090f",
+  "theme_color": "#07090f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
