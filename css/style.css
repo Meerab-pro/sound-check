@@ -7,6 +7,10 @@
   --accent: #4ad3e8;
   --accent-ink: #052028;
   --warn: #f5c04a;
+  /* An audiogram has always been red for the right ear and blue for the left.
+     Keeping that costs nothing and means an audiologist can read this. */
+  --right: #ff7a6b;
+  --left: #7fb2ff;
   --radius: 18px;
   --gutter: 16px;
   --max: 720px;
@@ -150,6 +154,20 @@ main { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter) 64px; }
 }
 .btn.respond.hit { background: #b8f2fb; transform: scale(.985); }
 
+/* the set-up choices */
+.optset {
+  border: 0; padding: 0; margin: 0 0 26px;
+}
+.optset legend {
+  padding: 0; margin-bottom: 10px;
+  font-size: 13px; font-weight: 650; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--muted);
+}
+.btn.opt { border-color: var(--line); background: #151b26; }
+.btn.opt.is-on {
+  background: var(--accent); color: var(--accent-ink); border-color: transparent;
+}
+
 .meter { margin: 20px 0 26px; }
 .bar {
   height: 8px; border-radius: 999px; background: #182030; overflow: hidden;
@@ -200,9 +218,20 @@ main { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter) 64px; }
 .chartwrap figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
 svg .g { stroke: #1b2330; stroke-width: 1; }
 svg .zero { stroke: #3c4a5e; stroke-width: 1.5; stroke-dasharray: 4 4; }
-svg .line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
-svg .dot { fill: var(--accent); }
-svg .dot.capped { fill: var(--bg); stroke: var(--accent); stroke-width: 3; }
+svg .line { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+/* Right is red and left is blue on a real audiogram, so the shapes carry the
+   meaning too: colour alone is never the only difference. */
+/* The right ear is drawn thicker and underneath, so that when the two ears
+   measure the same the lower line still shows instead of vanishing. */
+svg .line.right { stroke: var(--right); stroke-width: 5; opacity: .85; }
+svg .line.left { stroke: var(--left); stroke-dasharray: 9 7; }
+svg .dot.right { fill: var(--right); }
+svg .dot.left { fill: none; stroke: var(--left); stroke-width: 3; stroke-linecap: round; }
+
+.keyitem { display: inline-flex; align-items: center; gap: 8px; margin-right: 20px; }
+.swatch { width: 15px; height: 3px; border-radius: 2px; display: inline-block; }
+.swatch.right { background: var(--right); }
+.swatch.left { background: var(--left); }
 svg .ytick { fill: var(--muted); font-size: 13px; text-anchor: end; }
 svg .xtick { fill: var(--muted); font-size: 14px; text-anchor: middle; }
 svg .axis { fill: #5d6b80; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
