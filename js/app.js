@@ -1,26 +1,51 @@
 // Wiring. The decisions are in audiometry.js, the sound is in tones.js, the
-// picture is in scene.js. This file only moves between screens and draws.
+// room watching is in room.js, the picture is in scene.js. This file only
+// moves between screens and draws.
 
 import {
-  FREQUENCIES, ANCHOR_HZ, newRun, nextTrial, record, assess, headline, bandFor,
+  EARS, MODES, ALL_FREQUENCIES, ANCHOR_HZ, newRun, nextTrial, record, assess,
+  headline, bandFor, asText, MAX_ESTIMATOR_GAP,
 } from './audiometry.js';
-import { Tones, supported, TONE_SECONDS, ANSWER_WINDOW_SECONDS } from './tones.js';
+import {
+  Tones, supported, TONE_SECONDS, ANSWER_WINDOW_SECONDS,
+  LONG_ANSWER_WINDOW_SECONDS,
+} from './tones.js';
+import { RoomNoise, available as micAvailable, describe as describeNoise } from './room.js';
 import { startScene } from './scene.js';
 
 const $ = sel => document.querySelector(sel);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// A real run takes about four minutes, which is far too slow to test a
-// hundred times. With ?selftest in the address the timings shrink and the
-// trial about to be played is published on `window`, so an automated check can
-// answer it the way a person with a known threshold would. Without that flag
-// none of this exists, so there is nothing for a curious visitor to read.
+// A real run takes minutes, which is far too slow to test a hundred times.
+// With ?selftest in the address the timings shrink and a stand-in listener can
+// answer in place of a finger. Without that flag none of this exists, so there
+// is nothing for a curious visitor to read.
 const SELFTEST = new URLSearchParams(location.search).has('selftest');
-const TIMING = SELFTEST
-  ? { gap: 10, spread: 10, tone: 0.02, answer: 40 }
-  : { gap: 500, spread: 1200, tone: TONE_SECONDS, answer: ANSWER_WINDOW_SECONDS * 1000 };
 
-const steps = ['headphones', 'volume', 'practice', 'test', 'result', 'nosound'];
+const scene = startScene($('#scene'));
+const tones = new Tones();
+const room = new RoomNoise();
+
+let state = null;
+let headphones = true;
+let mode = 'screening';
+let answerWindow = ANSWER_WINDOW_SECONDS;
+let useMic = false;
+let awaiting = false;
+let pressed = false;
+let cancelled = false;
+let sideAttempts = 0;
+
+function timing() {
+  return SELFTEST
+    ? { gap: 8, spread: 8, tone: 0.02, answer: 30 }
+    : { gap: 500, spread: 1200, tone: TONE_SECONDS, answer: answerWindow * 1000 };
+}
+
+/* ---------- screens ---------- */
+
+const steps = ['headphones', 'sides', 'volume', 'practice', 'ready', 'test',
+  'result', 'nosound'];
 let firstPaint = true;
 function show(name) {
   for (const s of steps) {
@@ -38,22 +63,16 @@ function show(name) {
   }
 }
 
-const scene = startScene($('#scene'));
-const tones = new Tones();
-
-let state = null;
-let headphones = true;
-let awaiting = false;
-let pressed = false;
-let cancelled = false;
-
 /* ---------- answering ---------- */
 
 function onPress() {
   if (!awaiting) return;
   pressed = true;
-  $('#respond')?.classList.add('hit');
-  setTimeout(() => $('#respond')?.classList.remove('hit'), 160);
+  const b = $('#respond');
+  if (b) {
+    b.classList.add('hit');
+    setTimeout(() => b.classList.remove('hit'), 160);
+  }
 }
 
 $('#respond').addEventListener('click', onPress);
@@ -69,36 +88,46 @@ document.addEventListener('keydown', e => {
 
 /** Open a window, play whatever we were told to, and report what came back. */
 async function presentAndWait(trial) {
-  // In a self-test a stand-in listener answers instead of a finger, so a whole
-  // run takes a second. The button and the space bar are checked separately,
-  // at full speed, on the practice tone.
+  const T = timing();
+
+  // In a self-test a stand-in listener answers instead of a finger. The button
+  // and the space bar are checked separately, at full speed, on the practice
+  // tone.
   if (SELFTEST && typeof window.__hears === 'function') {
     window.__trial = trial;
     await sleep(2);
-    return trial.kind === 'tone' ? !!window.__hears(trial.hz, trial.att) : !!window.__pressAtSilence;
+    return {
+      heard: trial.kind === 'tone'
+        ? !!window.__hears(trial.hz, trial.att, trial.ear)
+        : !!window.__pressAtSilence,
+      noisy: !!window.__noisy,
+    };
   }
 
   pressed = false;
   awaiting = true;
-  // The gap before the tone is random, or the rhythm itself would tell you
-  // when to press.
-  await sleep(TIMING.gap + Math.random() * TIMING.spread);
-  if (cancelled) return false;
+  await sleep(T.gap + Math.random() * T.spread);
+  if (cancelled) return { heard: false, noisy: false };
+
   // Anything pressed before the tone starts is thrown away. The gap is there
   // to stop a rhythm forming, and a press inside it is a guess, not a hearing.
   pressed = false;
+  let noisy = useMic && room.watching ? room.noisyNow() : false;
+
   if (trial.kind === 'tone') {
-    await tones.play(trial.hz, trial.att, TIMING.tone);
+    await tones.play(trial.hz, trial.att, trial.ear, T.tone);
   } else {
     // A silent turn takes exactly as long as a real one, and the picture
     // behaves exactly the same way, so nothing on screen gives it away.
-    await sleep(TIMING.tone * 1000);
+    await sleep(T.tone * 1000);
   }
-  if (cancelled) return false;
-  await sleep(TIMING.answer);
+  if (useMic && room.watching && room.noisyNow()) noisy = true;
+  if (cancelled) return { heard: false, noisy };
+
+  await sleep(T.answer);
   awaiting = false;
   if (SELFTEST) window.__trial = null;
-  return pressed;
+  return { heard: pressed, noisy };
 }
 
 /* ---------- 1. headphones ---------- */
@@ -112,22 +141,73 @@ for (const b of document.querySelectorAll('[data-headphones]')) {
     }
     const ok = await tones.start();
     if (!ok || !supported()) { show('nosound'); return; }
-    show('volume');
+    show('sides');
+    sideAttempts = 0;
+    playSideCheck();
   });
 }
 
-/* ---------- 2. volume ---------- */
+/* ---------- 2. which side is which ---------- */
+
+// The side the check tone is played into. Always the right channel, before
+// any swap is applied, so the answer is the test.
+function playSideCheck() {
+  $('#sides-hint').textContent = 'Playing…';
+  tones.swapped = false;
+  scene.setTone(ANCHOR_HZ, 16);
+  tones.play(ANCHOR_HZ, 16, 'right', 1.1).then(() => {
+    $('#sides-hint').textContent = 'Played. Take your time.';
+    scene.idle();
+  });
+}
+
+$('#sides-replay').addEventListener('click', playSideCheck);
+
+for (const b of document.querySelectorAll('[data-side]')) {
+  b.addEventListener('click', () => {
+    const said = b.dataset.side;
+    if (said === 'right') {
+      tones.swapped = false;
+      $('#sides-result').textContent = '';
+      show('volume');
+      return;
+    }
+    if (said === 'left') {
+      // Their headphones are on the wrong way round. Rather than make them
+      // take the headphones off, swap the channels in software and say so.
+      tones.swapped = true;
+      $('#sides-result').textContent =
+        'Your headphones are on the wrong way round. That is fine — the test has swapped the channels to match, so left will be filed as left.';
+      setTimeout(() => show('volume'), 2200);
+      return;
+    }
+    sideAttempts += 1;
+    if (sideAttempts < 2) {
+      $('#sides-result').textContent =
+        'Have another go — press play and listen for which side it sits on.';
+      playSideCheck();
+      return;
+    }
+    renderResult({
+      ok: false, code: 'no-separate-ears',
+      says: 'These headphones are not giving each ear its own sound.',
+      because: 'The tone was sent to the right channel only, and it did not arrive on one side. That usually means a mono adapter, one dead earpiece, or a Bluetooth speaker pretending to be headphones. Testing one ear at a time is the whole point here, so there is no result worth giving you.',
+      instead: 'Try a wired pair, or a different set, and start again.',
+      refusal: assess(newRun(), { headphones: false }).refusal,
+    });
+  });
+}
+
+/* ---------- 3. volume ---------- */
 
 let holding = false;
-let heldSince = 0;
 $('#hold-toggle').addEventListener('click', () => {
   holding = !holding;
   $('#hold-toggle').setAttribute('aria-pressed', String(holding));
   $('#hold-toggle').textContent = holding ? 'Stop the tone' : 'Play the tone';
   if (holding) {
-    tones.hold(ANCHOR_HZ, 40);
+    tones.hold(ANCHOR_HZ, 40, 'both');
     scene.setTone(ANCHOR_HZ, 40);
-    heldSince = Date.now();
     setTimeout(() => { if (holding) $('#volume-done').disabled = false; }, 3000);
   } else {
     tones.stop();
@@ -144,17 +224,17 @@ $('#volume-done').addEventListener('click', () => {
   show('practice');
 });
 
-/* ---------- 3. practice ---------- */
+/* ---------- 4. practice ---------- */
 
 $('#practice-play').addEventListener('click', async () => {
   $('#practice-play').disabled = true;
   $('#practice-result').textContent = 'Listen…';
   scene.setTone(ANCHOR_HZ, 10);
-  const heard = await presentAndWait({ kind: 'tone', hz: ANCHOR_HZ, att: 10 });
+  const { heard } = await presentAndWait({ kind: 'tone', hz: ANCHOR_HZ, att: 10, ear: 'both' });
   scene.idle();
   $('#practice-play').disabled = false;
   if (heard) {
-    $('#practice-result').textContent = 'That is all there is to it. The real tones get much fainter than that one.';
+    $('#practice-result').textContent = 'That is all there is to it. The real tones get much fainter than that one, and they come to one ear at a time.';
     $('#practice-done').hidden = false;
     $('#practice-done').focus();
   } else {
@@ -162,12 +242,67 @@ $('#practice-play').addEventListener('click', async () => {
   }
 });
 
-$('#practice-done').addEventListener('click', () => {
+$('#practice-done').addEventListener('click', () => show('ready'));
+
+/* ---------- 5. how it should run ---------- */
+
+function pickOne(group, el) {
+  for (const b of group) b.classList.toggle('is-on', b === el);
+}
+
+const modeButtons = [...document.querySelectorAll('[data-mode]')];
+for (const b of modeButtons) {
+  b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    pickOne(modeButtons, b);
+    $('#mode-hint').textContent = mode === 'full'
+      ? 'About 7 minutes. 500 Hz to 8 kHz, including 3 and 6 kHz, where a noise notch shows up.'
+      : 'About 3 minutes. 1, 2 and 4 kHz, the range speech sits in.';
+  });
+}
+
+const windowButtons = [...document.querySelectorAll('[data-window]')];
+for (const b of windowButtons) {
+  b.addEventListener('click', () => {
+    answerWindow = b.dataset.window === 'long'
+      ? LONG_ANSWER_WINDOW_SECONDS : ANSWER_WINDOW_SECONDS;
+    pickOne(windowButtons, b);
+  });
+}
+
+const micButtons = [$('#mic-on'), $('#mic-off')];
+$('#mic-off').addEventListener('click', () => {
+  useMic = false;
+  room.stop();
+  pickOne(micButtons, $('#mic-off'));
+  $('#mic-hint').textContent = 'With the microphone on, the page notices if your room gets louder part-way through and tells you which tones were affected. The sound never leaves your device and nothing is recorded.';
+});
+$('#mic-on').addEventListener('click', async () => {
+  if (!micAvailable()) {
+    $('#mic-hint').textContent = 'This browser will not give a page the microphone, so the room check is not available here.';
+    return;
+  }
+  $('#mic-hint').textContent = 'Asking for the microphone…';
+  const ok = await room.start();
+  if (!ok) {
+    useMic = false;
+    pickOne(micButtons, $('#mic-off'));
+    $('#mic-hint').textContent = 'The microphone was not given. That is fine — the test runs without it, and simply will not be able to tell you if the room got louder.';
+    return;
+  }
+  useMic = true;
+  pickOne(micButtons, $('#mic-on'));
+  $('#mic-hint').textContent = 'Listening for a few seconds to learn how quiet your room is. Stay quiet…';
+  const base = await room.measureBaseline();
+  $('#mic-hint').textContent = `Baseline taken (${base.toFixed(0)} dB below full scale on this microphone — a number that means nothing on its own, which is exactly why it is only ever compared with itself).`;
+});
+
+$('#go').addEventListener('click', () => {
   show('test');
   runTest();
 });
 
-/* ---------- 4. the test ---------- */
+/* ---------- 6. the test ---------- */
 
 $('#abandon').addEventListener('click', () => {
   cancelled = true;
@@ -178,36 +313,45 @@ $('#abandon').addEventListener('click', () => {
 });
 
 function paintProgress() {
-  // Deliberately coarse: one step per frequency, not per tone. A bar that
-  // moved on every real tone and stood still on the silent ones would quietly
-  // tell you which turns were which.
-  const done = Math.min(state.i, state.freqs.length);
-  $('#bar-fill').style.width = (done / state.freqs.length * 100) + '%';
-  $('#bar-label').textContent = state.done
-    ? 'Done'
-    : `Tone ${done + 1} of ${state.freqs.length}`;
+  // Deliberately coarse: one step per ear-and-tone, not per presentation. A
+  // bar that moved on every real tone and stood still on the silent ones
+  // would quietly tell you which turns were which.
+  const done = Math.min(state.b, state.blocks.length);
+  $('#bar-fill').style.width = (done / state.blocks.length * 100) + '%';
+  if (state.done) {
+    $('#bar-label').textContent = 'Done';
+    return;
+  }
+  const block = state.blocks[state.b];
+  $('#bar-label').textContent =
+    `${block.ear === 'right' ? 'Right' : 'Left'} ear — tone ${done + 1} of ${state.blocks.length}`;
+  $('#test-head').textContent =
+    block.ear === 'right' ? 'Listening — right ear' : 'Listening — left ear';
 }
 
 async function runTest() {
   cancelled = false;
-  state = newRun(FREQUENCIES);
+  state = newRun({ mode });
   paintProgress();
   while (!state.done && !cancelled) {
     const trial = nextTrial(state);
     if (trial.kind === 'done') break;
-    // Same picture for a tone and for silence, at a fixed loudness, so the
+    // The same picture for a tone and for silence, at a fixed loudness, so the
     // rings never reveal the answer.
-    scene.setTone(trial.kind === 'tone' ? trial.hz : state.freqs[state.i], 35);
-    const heard = await presentAndWait(trial);
+    scene.setTone(trial.hz, 35);
+    const { heard, noisy } = await presentAndWait(trial);
     if (cancelled) return;
-    state = record(state, heard);
+    state = record(state, heard, { noisy });
     paintProgress();
   }
   scene.idle();
+  if (useMic) room.stop();
   if (!cancelled) renderResult(assess(state, { headphones }));
 }
 
-/* ---------- 5. the answer ---------- */
+/* ---------- 7. the answer ---------- */
+
+let lastResult = null;
 
 function refusalCard(r) {
   return `<div class="card warnish">
@@ -217,11 +361,11 @@ function refusalCard(r) {
   </div>`;
 }
 
-function chart(rel, notes) {
-  const order = [...FREQUENCIES].sort((a, b) => a - b);
-  const W = 520, H = 300, L = 54, R = 18, T = 26, B = 52;
-  const x = i => L + i * (W - L - R) / (order.length - 1);
-  const lo = -45, hi = 15;                       // rel range, dB
+function chart(result) {
+  const order = ALL_FREQUENCIES.filter(hz => result.freqs.includes(hz));
+  const W = 560, H = 320, L = 56, R = 18, T = 30, B = 62;
+  const x = i => L + i * (W - L - R) / Math.max(1, order.length - 1);
+  const lo = -45, hi = 15;
   const y = v => T + (hi - v) * (H - T - B) / (hi - lo);
 
   let grid = '';
@@ -230,69 +374,121 @@ function chart(rel, notes) {
       + `<text x="${L - 8}" y="${y(v) + 4}" class="ytick">${v > 0 ? '+' : ''}${v}</text>`;
   }
 
-  let path = '', dots = '', ticks = '';
+  let lines = '', dots = '', ticks = '';
   order.forEach((hz, i) => {
-    const v = rel[hz];
-    ticks += `<text x="${x(i)}" y="${H - 28}" class="xtick">${hz >= 1000 ? (hz / 1000) + 'k' : hz}</text>`;
-    if (v === undefined) return;
-    const cy = y(Math.max(lo, Math.min(hi, v)));
-    path += (path ? ' L' : 'M') + `${x(i)},${cy}`;
-    const capped = notes[hz] === 'at-our-quietest';
-    dots += `<circle cx="${x(i)}" cy="${cy}" r="${capped ? 7 : 6}" class="${capped ? 'dot capped' : 'dot'}"/>`;
+    ticks += `<text x="${x(i)}" y="${H - 34}" class="xtick">${hz >= 1000 ? (hz / 1000) + 'k' : hz}</text>`;
   });
+  for (const ear of EARS) {
+    let path = '';
+    order.forEach((hz, i) => {
+      const v = result.rel[ear][hz];
+      if (v === undefined) return;
+      const cy = y(Math.max(lo, Math.min(hi, v)));
+      path += (path ? ' L' : 'M') + `${x(i)},${cy}`;
+      dots += ear === 'right'
+        ? `<circle cx="${x(i)}" cy="${cy}" r="6" class="dot right"/>`
+        : `<path d="M${x(i) - 6},${cy - 6} L${x(i) + 6},${cy + 6} M${x(i) + 6},${cy - 6} L${x(i) - 6},${cy + 6}" class="dot left"/>`;
+    });
+    if (path) lines += `<path d="${path}" class="line ${ear}"/>`;
+  }
 
   return `<figure class="chartwrap">
     <svg viewBox="0 0 ${W} ${H}" role="img"
-         aria-label="Your hearing compared with your own 1 kilohertz result. The table below gives the same numbers.">
+         aria-label="Both ears compared with your better ear at 1 kilohertz. The table below gives the same numbers.">
       ${grid}
       <line x1="${L}" y1="${y(0)}" x2="${W - R}" y2="${y(0)}" class="zero"/>
-      <path d="${path}" class="line"/>
-      ${dots}
-      ${ticks}
-      <text x="${L}" y="${H - 8}" class="axis">frequency</text>
-      <text x="${L - 46}" y="${T - 10}" class="axis">better</text>
+      ${lines}${dots}${ticks}
+      <text x="${L}" y="${H - 10}" class="axis">frequency</text>
+      <text x="${L - 48}" y="${T - 12}" class="axis">better</text>
     </svg>
-    <figcaption>Zero is your own 1 kHz result. Above the line you heard quieter tones than you did at 1 kHz; below it you needed them louder.</figcaption>
+    <figcaption>
+      <span class="keyitem"><span class="swatch right"></span>Right ear (circles)</span>
+      <span class="keyitem"><span class="swatch left"></span>Left ear (crosses)</span>
+      <br>Zero is your better ear at 1 kHz. Below the line, that tone had to be louder before you heard it. Audiologists use circles for right and crosses for left too.
+    </figcaption>
   </figure>`;
 }
 
-function table(r) {
-  const order = [...FREQUENCIES].sort((a, b) => a - b);
+function table(result) {
+  const order = ALL_FREQUENCIES.filter(hz => result.freqs.includes(hz));
+  const show = (ear, hz) => {
+    const v = result.rel[ear][hz];
+    if (v !== undefined) {
+      const note = result.results[`${ear}:${hz}`];
+      const capped = note && note.note === 'at-our-quietest';
+      return `${v > 0 ? '+' : ''}${v}${capped ? ' *' : ''}`;
+    }
+    const why = result.failed[`${ear}:${hz}`];
+    if (why === 'louder-than-we-can-play') return 'too quiet for us';
+    if (why === 'estimators-disagree') return 'thrown out';
+    if (why === 'no-steady-answer') return 'no steady answer';
+    return '—';
+  };
   const rows = order.map(hz => {
-    const v = r.rel[hz];
+    const r = result.rel.right[hz], l = result.rel.left[hz];
+    const gap = (r !== undefined && l !== undefined)
+      ? `${Math.abs(r - l)} dB${Math.abs(r - l) >= 15 ? ' ⚠' : ''}` : '—';
     const band = bandFor(hz);
-    let val;
-    if (v === undefined) val = r.failed[hz] === 'louder-than-we-can-play'
-      ? 'louder than this page can play'
-      : 'no steady answer';
-    else if (r.notes[hz] === 'at-our-quietest') val = 'better than this page can measure';
-    else val = `${v > 0 ? '+' : ''}${v} dB vs your 1 kHz`;
-    return `<tr><th scope="row">${hz} Hz</th><td>${val}</td><td>${band ? band.sounds : ''}</td></tr>`;
+    return `<tr><th scope="row">${hz} Hz</th><td>${show('right', hz)}</td><td>${show('left', hz)}</td><td>${gap}</td><td>${band ? band.sounds : ''}</td></tr>`;
   }).join('');
+  const anyCapped = order.some(hz => EARS.some(e => {
+    const n = result.results[`${e}:${hz}`];
+    return n && n.note === 'at-our-quietest';
+  }));
   return `<table class="data">
-    <caption>Every frequency tested, and the speech sounds that live there</caption>
-    <thead><tr><th scope="col">Tone</th><th scope="col">Your result</th><th scope="col">Sounds in this range</th></tr></thead>
+    <caption>Every tone, both ears, and the speech sounds that live there. Numbers are decibels against your better ear at 1 kHz.${anyCapped ? ' A star means your hearing there was better than this page can measure.' : ''}</caption>
+    <thead><tr><th scope="col">Tone</th><th scope="col">Right</th><th scope="col">Left</th><th scope="col">Gap</th><th scope="col">Sounds here</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
 }
 
-function meaning(r) {
-  if (r.flat) {
-    return `<p class="plain">No part of the range stood out. That is the shape of even hearing across the tones this page can test — which is the most a browser is entitled to say.</p>`;
+function asymmetryCard(result) {
+  if (!result.gap.flagged) {
+    return `<div class="card">
+      <h3>Your two ears matched</h3>
+      <p>Nothing stood out between one ear and the other. That matters: a loss in one ear only is the finding a screening most wants to catch, and it is the one a test that plays to both ears at once can never see.</p>
+    </div>`;
   }
-  const band = r.band;
-  const shapeLine = r.shape === 'notch'
-    ? `<p class="plain"><strong>The 4 kHz dip.</strong> Your 4 kHz result is well below both 2 kHz and 8 kHz. That particular shape — a dip that recovers above it — is the one loud noise tends to leave behind. It is a shape, not a cause, and this page cannot tell you which.</p>`
-    : r.shape === 'high-frequency'
-      ? `<p class="plain"><strong>The curve falls away at the top.</strong> High tones needed to be louder than low ones. That is the most common shape there is, and it is also the shape that costs you the most, because consonants live up there.</p>`
+  const worse = result.gap.better === 'right' ? 'left' : 'right';
+  return `<div class="card warnish">
+    <h3>Your ears did not match</h3>
+    <p>At ${result.gap.worst} Hz your ${worse} ear needed the tone about <strong>${result.gap.size} dB</strong> louder than your ${result.gap.better} ear did. A difference of that size between ears is the one thing on this page worth taking to a doctor, because one-sided hearing loss can have causes worth finding early — and most of them are treatable.</p>
+    <p><strong>This is not a diagnosis, and a screening in a browser can be wrong. Get it checked properly rather than worried about.</strong></p>
+  </div>`;
+}
+
+function describeEar(label, e) {
+  if (e.flat) {
+    return `<p class="plain"><strong>${label}.</strong> Even across everything we tested.</p>`;
+  }
+  const pretty = e.weakest >= 1000 ? `${e.weakest / 1000} kHz` : `${e.weakest} Hz`;
+  const shapeLine = e.shape === 'notch'
+    ? ' The dip sits at 4 kHz and recovers above it, which is the shape loud noise tends to leave behind. It is a shape, not a cause, and this page cannot tell you which.'
+    : e.shape === 'high-frequency'
+      ? ' The curve falls away towards the top, the most common shape there is — and the one that costs the most, because consonants live up there.'
       : '';
-  const pretty = r.weakest >= 1000 ? `${r.weakest / 1000} kHz` : `${r.weakest} Hz`;
-  return `<p class="plain">Your weakest range was around <strong>${pretty}</strong>. The sounds that sit there are <strong>${band.sounds}</strong>. When that range goes soft, ${band.loss}.</p>${shapeLine}`;
+  return `<p class="plain"><strong>${label}.</strong> Weakest around ${pretty}, where ${e.band.sounds} sit. When that range goes soft, ${e.band.loss}.${shapeLine}</p>`;
+}
+
+function meaning(result) {
+  const r = result.perEar.right, l = result.perEar.left;
+  if (!r && !l) return '<p class="plain">Not enough measured to describe a shape.</p>';
+  // When the two ears came out the same there is one thing to say, not the
+  // same paragraph printed twice.
+  const same = r && l && r.flat === l.flat && r.weakest === l.weakest
+    && r.shape === l.shape;
+  if (same) return describeEar('Both ears', r);
+  return [
+    r ? describeEar('Right ear', r) : '',
+    l ? describeEar('Left ear', l) : '',
+  ].join('');
 }
 
 function renderResult(r) {
+  lastResult = r;
   $('#result-head').textContent = headline(r);
   const body = $('#result-body');
+  $('#save').hidden = false;
 
   if (!r.ok) {
     body.innerHTML = refusalCard(r) + refusalCard(r.refusal);
@@ -300,25 +496,47 @@ function renderResult(r) {
     return;
   }
 
+  const thrown = r.disagreed.length
+    ? `<p>${r.disagreed.length} ${r.disagreed.length === 1 ? 'tone was' : 'tones were'} thrown out because the two methods landed more than ${MAX_ESTIMATOR_GAP} dB apart. A number neither method will stand behind is worth less than a gap in the table.</p>`
+    : '<p>On every tone, the two agreed.</p>';
+
   body.innerHTML = `
+    ${asymmetryCard(r)}
     ${meaning(r)}
-    ${chart(r.rel, r.notes)}
+    ${chart(r)}
     ${table(r)}
     <div class="card">
+      <h3>Worked out twice</h3>
+      <p>Every threshold here was calculated two ways from the same answers: the clinical up-and-down ladder, and a Bayesian model that keeps a probability distribution over where your threshold could be and narrows it with each answer. They share no assumptions, so agreeing is evidence and disagreeing is a warning.</p>
+      ${thrown}
+    </div>
+    <div class="card">
       <h3>What this result is made of</h3>
-      <p>${r.presentations} tones played. ${r.catches} of the turns were silent, and you answered ${Math.round(r.falsePositiveRate * 100)}% of those. Thresholds were only accepted where you answered twice at the same level while the tones were getting louder.</p>
+      <p>${r.presentations} tones played across both ears. ${r.catches} of the turns were silent, and you answered ${Math.round(r.falsePositiveRate * 100)}% of those. Thresholds were only accepted where you answered twice at the same level while the tones were getting louder.</p>
+      ${useMic ? `<p>${describeNoise(r.noisyShare)}</p>` : '<p>The microphone was off, so the page cannot tell you whether your room stayed quiet. It did not guess.</p>'}
     </div>
     ${refusalCard(r.refusal)}
     <div class="card">
       <h3>What to do with it</h3>
-      <p>If the shape looks even, there is nothing here to act on. If one range sits well below the rest, or you already find yourself asking people to repeat themselves in noise, the next step is a hearing test on a calibrated machine — free through most public health services, and an audiologist can also check one ear against the other, which this page cannot do at all.</p>
+      <p>If both ears look even and match each other, there is nothing here to act on. If one range sits well below the rest, if the two ears differ, or if you already find yourself asking people to repeat themselves in noise, the next step is a hearing test on a calibrated machine — free through most public health services.</p>
     </div>
-    <p class="micro">There is no share button and no save. This result existed only in this tab, and it leaves when you close it.</p>
+    <p class="micro">Nothing here was uploaded and nothing was stored. <strong>Save this result</strong> writes a plain text file straight to your device, which you can take to a clinic.</p>
   `;
   show('result');
 }
 
+$('#save').addEventListener('click', () => {
+  if (!lastResult) return;
+  const blob = new Blob([asText(lastResult)], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'sound-check.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
 $('#again').addEventListener('click', () => {
+  sideAttempts = 0;
   show('headphones');
 });
 
